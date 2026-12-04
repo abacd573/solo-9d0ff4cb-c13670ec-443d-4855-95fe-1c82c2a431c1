@@ -1,0 +1,14 @@
+.git
+.gitignore
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+node_modules/
+reports/
+tests/
+*.log
+.DS_Store

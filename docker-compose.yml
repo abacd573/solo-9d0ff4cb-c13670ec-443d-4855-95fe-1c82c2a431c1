@@ -1,0 +1,21 @@
+# 带外管理网限速 · 开机画面演练台
+# 启动：docker compose up --build
+# 访问：http://localhost:8000
+services:
+  oob-boot-drill:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: oob-boot-drill:latest
+    container_name: oob-boot-drill
+    ports:
+      - "8000:8000"
+    environment:
+      - TZ=Asia/Shanghai
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s

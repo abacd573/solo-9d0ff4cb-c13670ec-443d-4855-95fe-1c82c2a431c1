@@ -1,0 +1,53 @@
+目标服务：http://127.0.0.1:8013
+GET /api/health -> 200 {'ok': True, 'screens': 5, 'service': 'oob-boot-drill'}
+内置画面：
+  - bios-post    BIOS POST 自检   1054 B
+  - raid-ctrl    RAID 控制器初始化    703 B
+  - grub-menu    GRUB 启动菜单      1013 B
+  - kernel-boot  Linux 内核启动日志   773 B
+  - login-prompt 系统登录提示符        495 B
+
+==============================================================================
+  场景 A：传输中途 preempt 换画面（作废旧残片，新幅从 0 开始）
+==============================================================================
+推进 4 步后： conn=#1 link=UP step=4 cap=32B target=bios-post pending=None stale=None active=bios-post@128/1054B sent=128 discard=0 late_dropped=0
+  接收端已拼 128 B（旧画面 bios-post 共 1054 B，未收齐）
+切换 bios-post -> login-prompt policy=preempt -> HTTP 200
+  事件 frame_aborted: bios-post 作废已发 128 B（reason=preempt）
+  事件 frame_started: login-prompt gen=2 conn=#1 total=495
+切换后状态： conn=#1 link=UP step=4 cap=32B target=login-prompt pending=None stale=None active=login-prompt@0/495B sent=128 discard=128 late_dropped=0
+作废明细： [{"bytes": 128, "conn_id": 1, "gen": 1, "note": "值班员选择放弃 BIOS POST 自检，改发 系统登录提示符", "reason": "preempt", "screen_id": "bios-post", "step": 4, "target_screen_id": "login-prompt", "title": "BIOS POST 自检", "ts": "11:03:00.413"}]
+新画面收齐：login-prompt 495 B，与源画面逐字一致 = True
+最终状态： conn=#1 link=UP step=20 cap=32B target=login-prompt pending=None stale=None active=login-prompt@495/495B sent=623 discard=128 late_dropped=0
+每步实发明细（前 6 行 + 末 3 行）：
+  step   1 bios-post    seq=1   off=   0 len= 32 cum=   32
+  step   2 bios-post    seq=2   off=  32 len= 32 cum=   64
+  step   3 bios-post    seq=3   off=  64 len= 32 cum=   96
+  step   4 bios-post    seq=4   off=  96 len= 32 cum=  128
+  step   5 login-prompt seq=1   off=   0 len= 32 cum=  160
+  step   6 login-prompt seq=2   off=  32 len= 32 cum=  192
+  step  18 login-prompt seq=14  off= 416 len= 32 cum=  576
+  step  19 login-prompt seq=15  off= 448 len= 32 cum=  608
+  step  20 login-prompt seq=16  off= 480 len= 15 cum=  623
+
+==============================================================================
+  场景 B：完整画面后断线标旧 → 重连从头传 → 旧迟到片段丢弃
+==============================================================================
+先完整发送 bios-post：1054 B，整幅一致 = True
+新画面已发 3 段后： conn=#1 link=UP step=36 cap=32B target=kernel-boot pending=None stale=None active=kernel-boot@96/773B sent=1150 discard=0 late_dropped=0
+POST /api/disconnect -> HTTP 200
+断线后状态： conn=#1 link=DOWN step=36 cap=32B target=kernel-boot pending=None stale=bios-post active=None@None/NoneB sent=1150 discard=96 late_dropped=0
+  最后完整画面标旧 stale_screen_id = bios-post （期望 bios-post）
+  预留旧连接迟到片段 2 段：conn=[1, 1]
+  作废明细： [{"bytes": 96, "conn_id": 1, "gen": 2, "note": "断线时未收齐的画面残片无法拼入重连后的新传输", "reason": "disconnect", "screen_id": "kernel-boot", "step": 36, "target_screen_id": "kernel-boot", "title": "Linux 内核启动日志", "ts": "11:03:00.528"}]
+断线中推进 -> HTTP 409 LinkDownError: 模拟链路已断线：请先「重连」再推进
+POST /api/reconnect -> HTTP 200
+  响应 items 顺序： [('event', 'reconnected'), ('event', 'frame_started'), ('segment', 'kernel-boot'), ('segment', 'kernel-boot')]
+  接收端丢弃旧连接片段 2 段：[('conn', 1, 2), ('conn', 1, 3)]
+重连后首个新段偏移 = 0（期望 0）
+重连后收齐 kernel-boot：773 B，逐字一致 = True
+最终状态： conn=#2 link=UP step=61 cap=32B target=kernel-boot pending=None stale=None active=kernel-boot@773/773B sent=1923 discard=96 late_dropped=2
+
+==============================================================================
+  场景脚本执行完成：换画策略、记账、断线标旧、重连拒收均已走通
+==============================================================================

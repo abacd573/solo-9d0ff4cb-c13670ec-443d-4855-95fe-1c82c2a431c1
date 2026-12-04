@@ -1,0 +1,9 @@
+receiver.js 装配器测试
+  ok - 任意字节边界切段（含被切断的多字节汉字）仍能整幅还原 UTF-8
+  ok - 收齐之前不产出文本（整幅才显示）
+  ok - 旧连接 conn_id 的迟到片段被拒收且不进缓冲
+  ok - gen / screen_id 不符的作废残片不能拼进下一幅
+  ok - 偏移不衔接（乱序/重复）被拒收
+  ok - reset 与 seed 水化可用
+
+receiver.js 全部 6 组测试通过

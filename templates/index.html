@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>带外管理网限速 · 服务器开机画面演练台</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">▮</div>
+    <div>
+      <h1>带外管理网限速 · 服务器开机画面演练台</h1>
+      <p class="sub">每步字节上限驱动的分段 UTF-8 画面传输 —— 浏览器按段收取，收齐整幅才整屏显示</p>
+    </div>
+  </div>
+  <div class="status-cluster">
+    <div class="pill" id="linkPill"><span class="dot"></span><span id="linkText">链路正常</span></div>
+    <div class="pill ghost">连接世代 <b id="connId">#1</b></div>
+    <div class="pill ghost">第 <b id="stepNo">0</b> 步</div>
+    <div class="pill ghost session-pill" id="sessionPill">会话 -</div>
+  </div>
+</header>
+
+<main class="layout">
+
+  <!-- 控制台 -->
+  <section class="card control-card">
+    <div class="control-block cap-block">
+      <label class="field-label" for="capInput">每步字节上限（字节 / 步）</label>
+      <div class="cap-row">
+        <input id="capInput" type="number" min="1" max="65536" step="1" value="96" inputmode="numeric">
+        <button class="btn" id="capApply" type="button">设置上限</button>
+        <div class="cap-presets" id="capPresets">
+          <button type="button" data-cap="32">32</button>
+          <button type="button" data-cap="64">64</button>
+          <button type="button" data-cap="96" class="active">96</button>
+          <button type="button" data-cap="128">128</button>
+          <button type="button" data-cap="256">256</button>
+        </div>
+      </div>
+      <p class="hint">每点一次「推进一步」，发送端只切出至多该字节数的一段原始 UTF-8 载荷（多字节汉字可能被切在段间，收齐后整体解码）。</p>
+    </div>
+
+    <div class="control-block action-block">
+      <button id="advanceBtn" class="btn primary big" type="button">⏵ 推进一步</button>
+      <label class="check-wrap"><input type="checkbox" id="autoToggle"> 自动推进</label>
+      <label class="interval-wrap">每步间隔
+        <input id="intervalInput" type="number" min="100" max="10000" step="100" value="800"> ms
+      </label>
+      <span class="spacer"></span>
+      <button id="disconnectBtn" class="btn danger" type="button">⛓ 模拟断线</button>
+      <button id="reconnectBtn" class="btn success" type="button" disabled>↻ 重连</button>
+      <button id="resetBtn" class="btn ghost" type="button">⟲ 重置演练</button>
+    </div>
+  </section>
+
+  <!-- 画面切换与策略 -->
+  <section class="card">
+    <div class="section-head wrap">
+      <h2>内置文本开机画面（点击即切换）</h2>
+      <div class="policy-switch" role="radiogroup" aria-label="新画面到达时的发送策略">
+        <label class="policy-opt">
+          <input type="radio" name="policy" value="drain" checked>
+          <span class="policy-title">发完旧画面，再追最新</span>
+          <span class="policy-desc">drain：旧幅完整发完并上屏后，再发送排队中的最新幅；旧字节不作废</span>
+        </label>
+        <label class="policy-opt">
+          <input type="radio" name="policy" value="preempt">
+          <span class="policy-title">放弃旧画面，改发最新</span>
+          <span class="policy-desc">preempt：旧幅已发残片立即计入作废，新幅从字节 0 重新组装</span>
+        </label>
+      </div>
+    </div>
+    <div class="screen-grid" id="screenGrid"><!-- JS 注入画面卡片 --></div>
+  </section>
+
+  <div class="grid-main">
+    <!-- 终端 -->
+    <section class="card terminal-card">
+      <div class="terminal-bar">
+        <div class="term-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="terminal-title" id="terminalTitle">服务器开机画面 · 等待接收</div>
+        <div class="badges">
+          <span class="badge stale" id="staleBadge" hidden>旧画面 · 断线前最后完整幅</span>
+          <span class="badge fresh" id="freshBadge" hidden>最新完整画面</span>
+        </div>
+      </div>
+      <div class="terminal-body">
+        <pre id="terminal" class="terminal-text">等待第一段载荷…
+
+操作提示：
+  1. 设置「每步字节上限」（可点 32/64/96… 快捷值）；
+  2. 反复点击「推进一步」，观察右侧分段日志与装配进度；
+  3. 收齐一整幅 UTF-8 后，这里才会整屏显示开机画面；
+  4. 传输中途点击另一幅画面，分别试用两种换画策略；
+  5. 中途「模拟断线」再「重连」，观察旧连接迟到片段被丢弃。</pre>
+      </div>
+      <div class="assembly-bar">
+        <div class="progress"><div id="progressFill" style="width:0%"></div></div>
+        <div class="assembly-meta" id="assemblyMeta">装配缓冲 0 / 0 B · 0 段</div>
+      </div>
+      <div class="eta" id="etaLine"></div>
+    </section>
+
+    <!-- 事件日志 -->
+    <aside class="side-col">
+      <section class="card log-card">
+        <div class="section-head">
+          <h2>接收 / 事件日志</h2>
+          <button class="link-btn" id="clearLogBtn" type="button">清屏</button>
+        </div>
+        <div class="log-list" id="logList" aria-live="polite"></div>
+      </section>
+    </aside>
+  </div>
+
+  <!-- 统计卡片 -->
+  <section class="stat-grid">
+    <div class="stat">
+      <div class="stat-label">累计实发字节</div>
+      <div class="stat-value" id="statSent">0 B</div>
+      <div class="stat-sub">每步实发之和；已发出的字节即使后来作废也照常计入</div>
+    </div>
+    <div class="stat stat-warn">
+      <div class="stat-label">累计作废的已发字节</div>
+      <div class="stat-value" id="statDiscard">0 B</div>
+      <div class="stat-sub" id="statDiscardSub">换画面放弃 / 断线中断的残片</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">已推进步数</div>
+      <div class="stat-value" id="statSteps">0</div>
+      <div class="stat-sub">每步在下方明细表中都有一行</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">拒收旧连接迟到片段</div>
+      <div class="stat-value" id="statLate">0 段</div>
+      <div class="stat-sub">浏览器按 conn_id / gen 校验后丢弃</div>
+    </div>
+  </section>
+
+  <!-- 明细表 -->
+  <div class="tables-grid">
+    <section class="card table-card">
+      <div class="section-head">
+        <h2>每步实发字节明细</h2>
+        <span class="table-note" id="stepCountNote"></span>
+      </div>
+      <div class="table-scroll" id="stepScroll">
+        <table class="data-table" id="stepTable">
+          <thead>
+            <tr>
+              <th>步骤</th><th>时间</th><th>连接</th><th>画面</th>
+              <th>段序</th><th>字节偏移</th><th class="num">本段实发(B)</th>
+              <th class="num">累计实发(B)</th><th>备注</th>
+            </tr>
+          </thead>
+          <tbody id="stepTbody">
+            <tr><td colspan="9" class="empty">暂无推进记录 —— 点击「推进一步」开始</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card table-card discard-card">
+      <div class="section-head">
+        <h2>作废记录（累计作废已发字节）</h2>
+        <span class="table-note" id="discardSumNote"></span>
+      </div>
+      <div class="table-scroll" id="discardScroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>步骤</th><th>时间</th><th>作废画面</th><th>连接</th>
+              <th class="num">作废字节(B)</th><th>原因 / 去向</th>
+            </tr>
+          </thead>
+          <tbody id="discardTbody">
+            <tr><td colspan="6" class="empty">暂无作废记录</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <footer class="footer">
+    本页为离线演练模拟器，不连接真实 BMC / 服务器；分段、连接世代、断线重连与记账均由 Flask 后端
+    <code>sim/engine.py</code> 驱动，前端装配逻辑见 <code>static/receiver.js</code>。
+    自动化实测：<code>python3 tests/test_drill_http.py</code>（需先启动服务）与
+    <code>node tests/test_receiver.js</code>。
+  </footer>
+</main>
+
+<script src="/static/receiver.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

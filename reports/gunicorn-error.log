@@ -1,0 +1,8 @@
+[2026-12-04 11:03:16 +0000] [1359] [INFO] Starting gunicorn 27.0.1
+[2026-12-04 11:03:16 +0000] [1359] [INFO] Listening at: http://0.0.0.0:8014 (1359)
+[2026-12-04 11:03:16 +0000] [1359] [INFO] Using worker: gthread
+[2026-12-04 11:03:16 +0000] [1360] [INFO] Booting worker with pid: 1360
+[2026-12-04 11:03:16 +0000] [1359] [ERROR] Control server error: [Errno 13] Permission denied: '/home/node/.gunicorn'
+[2026-12-04 11:15:47 +0000] [1359] [INFO] Handling signal: term
+[2026-12-04 11:15:47 +0000] [1360] [INFO] Worker exiting (pid: 1360)
+[2026-12-04 11:15:47 +0000] [1359] [INFO] Shutting down: Master

@@ -1,0 +1,41 @@
+<string>:1: DeprecationWarning: The '__version__' attribute is deprecated and will be removed in Flask 3.2. Use feature detection or 'importlib.metadata.version("flask")' instead.
+[run_checks] python: 3.11.2 Flask 3.1.3
+[run_checks] starting Flask on http://127.0.0.1:8013 ...
+[run_checks] 服务就绪。
+[run_checks] == HTTP 端到端测试 ==
+test_01_page_static_and_screens (__main__.DrillHTTPTests.test_01_page_static_and_screens) ... ok
+test_02_cap_validation (__main__.DrillHTTPTests.test_02_cap_validation) ... ok
+test_03_step_accounting_and_whole_screen_assembly (__main__.DrillHTTPTests.test_03_step_accounting_and_whole_screen_assembly) ... ok
+test_04_drain_finishes_old_then_chases_new (__main__.DrillHTTPTests.test_04_drain_finishes_old_then_chases_new) ... ok
+test_05_preempt_aborts_old_and_restarts_new (__main__.DrillHTTPTests.test_05_preempt_aborts_old_and_restarts_new) ... ok
+test_06_disconnect_reconnect_and_late_fragments (__main__.DrillHTTPTests.test_06_disconnect_reconnect_and_late_fragments) ... ok
+test_07_disconnect_before_any_complete_screen (__main__.DrillHTTPTests.test_07_disconnect_before_any_complete_screen) ... ok
+test_08_reset_wipes_session_accounting (__main__.DrillHTTPTests.test_08_reset_wipes_session_accounting) ... ok
+test_09_hydration_seed_matches_sent_prefix (__main__.DrillHTTPTests.test_09_hydration_seed_matches_sent_prefix) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.532s
+
+OK
+[run_checks] == 前端 receiver.js Node 测试 ==
+receiver.js 装配器测试
+  ok - 任意字节边界切段（含被切断的多字节汉字）仍能整幅还原 UTF-8
+  ok - 收齐之前不产出文本（整幅才显示）
+  ok - 旧连接 conn_id 的迟到片段被拒收且不进缓冲
+  ok - gen / screen_id 不符的作废残片不能拼进下一幅
+  ok - 偏移不衔接（乱序/重复）被拒收
+  ok - reset 与 seed 水化可用
+
+receiver.js 全部 6 组测试通过
+[run_checks] == jsdom 真实 DOM 全流程冒烟 ==
+ok - 页面加载，5 幅画面卡片渲染，初始化日志出现
+ok - 设 cap=32，推进 4 步，累计实发 128 B，明细表 4 行
+ok - preempt 中途换画：作废 128 B 入账，作废表/日志正确
+ok - 新画面收齐后整屏显示 login-prompt（含中文与提示符），新鲜徽章出现
+ok - 断线：状态 pill 变红、最后完整 login 标【旧画面】、推进禁用
+ok - 重连：conn=#2，旧连接 2 个迟到片段被前端按 conn 拒收并计数
+ok - 重连后当前画面从 0 重传并整屏恢复，旧标记清除
+ok - 重置按钮：统计与连接世代归零
+
+DOM 冒烟全部通过（jsdom 真实执行 app.js/receiver.js 并点击全流程）
+[run_checks] ALL CHECKS PASSED
