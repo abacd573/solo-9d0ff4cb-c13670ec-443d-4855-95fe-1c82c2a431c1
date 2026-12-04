@@ -44,14 +44,23 @@ if [ "$ready" -ne 1 ]; then
 fi
 echo "[run_checks] 服务就绪。"
 
-echo "[run_checks] == HTTP 端到端测试 =="
+echo "[run_checks] == HTTP 端到端测试（原画面演练 9 用例） =="
 BASE_URL="$BASE_URL" python3 "$ROOT/tests/test_drill_http.py"
+
+echo "[run_checks] == 启动演练引擎单测（sim/bootdrill.py 11 用例） =="
+PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" python3 "$ROOT/tests/test_boot_drill.py"
+
+echo "[run_checks] == 启动演练 HTTP 端到端测试（5 用例，含两组规定试跑） =="
+BASE_URL="$BASE_URL" python3 "$ROOT/tests/test_boot_drill_http.py"
 
 echo "[run_checks] == 前端 receiver.js Node 测试 =="
 node "$ROOT/tests/test_receiver.js"
 
+echo "[run_checks] == 启动演练 bootdrill.js 装配器 Node 测试 =="
+node "$ROOT/tests/test_bootdrill.js"
+
 if node -e "require.resolve('jsdom')" >/dev/null 2>&1; then
-  echo "[run_checks] == jsdom 真实 DOM 全流程冒烟 =="
+  echo "[run_checks] == jsdom 真实 DOM 全流程冒烟（含启动演练） =="
   BASE_URL="$BASE_URL" node "$ROOT/tests/dom_smoke.js"
 else
   echo "[run_checks] 跳过 jsdom DOM 冒烟（如需：npm install jsdom 后重跑）"

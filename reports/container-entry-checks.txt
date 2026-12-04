@@ -1,0 +1,46 @@
+########## 1) docker-compose.yml / Dockerfile 静态核对（沙箱无 docker 守护进程，无法实跑 compose） ##########
+docker-compose.yml 解析正确：服务 oob-boot-drill；build=. / Dockerfile；端口 8000:8000；healthcheck 指向 /api/health；restart=unless-stopped
+Dockerfile 关键指令齐全：python:3.12-slim / 依赖层缓存 / COPY . . / EXPOSE 8000 / HEALTHCHECK /
+  CMD = gunicorn --worker-class gthread --workers 1 --threads 8 --bind 0.0.0.0:8000 app:app
+.dockerignore 仅排除 .git/tests/reports/node_modules 等；新增 sim/bootdrill.py、static/bootdrill.js、
+  templates/index.html 改动均在 COPY . . 上下文内，会进入镜像。
+全部新增/修改文件存在于构建上下文。
+
+########## 2) 以 Dockerfile 同款 gunicorn 参数启动（本机改绑 127.0.0.1:8014） ##########
+进程：python3 -m gunicorn --worker-class gthread --workers 1 --threads 8 --bind 127.0.0.1:8014 app:app
+{"ok":true,"screens":6,"service":"oob-boot-drill"}
+
+
+########## 3) gunicorn 上跑原演练 HTTP 9 用例 ##########
+----------------------------------------------------------------------
+Ran 9 tests in 0.459s
+
+OK
+
+########## 4) gunicorn 上跑启动演练 HTTP 5 用例 ##########
+----------------------------------------------------------------------
+Ran 5 tests in 0.162s
+
+OK
+
+########## 5) gunicorn 上跑 jsdom 真实 DOM 全流程（含启动演练两组试跑） ##########
+ok - 页面加载，6 幅画面卡片渲染（含新增 MemTest86+），初始化日志出现
+ok - 设 cap=32，推进 4 步，累计实发 128 B，明细表 4 行
+ok - preempt 中途换画：作废 128 B 入账，作废表/日志正确
+ok - 新画面收齐后整屏显示 login-prompt（含中文与提示符），新鲜徽章出现
+ok - 断线：状态 pill 变红、最后完整 login 标【旧画面】、推进禁用
+ok - 重连：conn=#2，旧连接 2 个迟到片段被前端按 conn 拒收并计数
+ok - 重连后当前画面从 0 重传并整屏恢复，旧标记清除
+ok - 重置按钮：统计与连接世代归零
+ok - 启动演练【恰好赶上】：6 步内菜单收齐上屏、按键第 6 步收齐 → 内存检测横幅，每步分列记账正确
+ok - 选定内存检测后的下一步起改发 memtest 画面，4 段收齐并整屏显示
+ok - 启动演练【到期未收齐】：18 步到期丢弃 117 B、按默认 Ubuntu 启动，下一步改发内核画面
+
+DOM 冒烟全部通过（jsdom 真实执行 app.js / receiver.js / bootdrill.js 并点击全流程，含启动演练两组试跑）
+
+########## 6) gunicorn 上跑两组规定试跑脚本（断言汇总） ##########
+scenario exit=0
+PASS 断言数: 25
+无 FAIL 断言
+  两组规定试跑（恰好赶上 / 到期未收齐）及优先级对照全部符合预期。
+  接口：/api/boot-drill/{start,submit-keys,advance,priority,config,reset,state}

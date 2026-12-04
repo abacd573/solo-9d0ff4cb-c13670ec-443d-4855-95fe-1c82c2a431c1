@@ -42,8 +42,9 @@ async function post(path, body) {
 }
 
 async function main() {
-  // 保证从干净会话开始
+  // 保证从干净会话开始（主演练 + 启动演练两轮各自重置）
   await post("/api/reset", {});
+  await post("/api/boot-drill/reset", {});
 
   const pageErrors = [];
   const vc = new VirtualConsole();
@@ -70,12 +71,12 @@ async function main() {
   const { window } = dom;
   const doc = window.document;
 
-  // 1) 初始化：5 张画面卡片、初始日志、统计渲染
-  await waitFor(() => doc.querySelectorAll("#screenGrid .screen-card-btn").length === 5,
-    10000, "5 张画面卡片");
+  // 1) 初始化：6 张画面卡片（新增 memtest）、初始日志、统计渲染
+  await waitFor(() => doc.querySelectorAll("#screenGrid .screen-card-btn").length === 6,
+    10000, "6 张画面卡片");
   await waitFor(() => doc.querySelectorAll("#logList .log-line").length >= 2,
     5000, "初始化日志");
-  console.log("ok - 页面加载，5 幅画面卡片渲染，初始化日志出现");
+  console.log("ok - 页面加载，6 幅画面卡片渲染（含新增 MemTest86+），初始化日志出现");
 
   const rowCount = () => doc.querySelectorAll("#stepTbody tr").length;
   const logText = () => doc.getElementById("logList").textContent;
@@ -162,12 +163,94 @@ async function main() {
   await waitFor(() => doc.getElementById("connId").textContent === "#1", 6000, "重置 conn #1");
   console.log("ok - 重置按钮：统计与连接世代归零");
 
+  // 9) 启动演练【恰好赶上】DOM 全流程（小参数快进：cap=256 / 开放 6 步 / 按键 280 B / menu_first）
+  const bd = (id) => doc.getElementById(id);
+  const bdLastStep = () => {
+    const cells = doc.querySelectorAll("#bdStepTbody tr td:first-child");
+    return cells.length ? cells[cells.length - 1].textContent : "";
+  };
+  await waitFor(() => bd("bdStartBtn") && !bd("bdStartBtn").disabled, 5000, "启动演练面板就绪");
+  bd("bdOpenInput").value = "6";
+  bd("bdKeyInput").value = "280";
+  bd("bdCapInput").value = "256";
+  doc.querySelector('input[name="bdPriority"][value="menu_first"]').checked = true;
+  bd("bdStartBtn").click();
+  await waitFor(() => bd("bdPhaseText").textContent.includes("菜单开放中"), 6000, "启动演练进入开放阶段");
+  await waitFor(() => !bd("bdSubmitKeysBtn").disabled, 6000, "提交按键按钮可用");
+  bd("bdSubmitKeysBtn").click(); // 第 0 步语义：此时尚未推进
+  await waitFor(() => bd("bdSubmitKeysBtn").disabled &&
+    bd("bdSubmitKeysBtn").textContent.includes("已提交"), 6000, "按键提交后按钮变为每轮一次");
+
+  for (let n = 1; n <= 6; n += 1) {
+    await waitFor(() => !bd("bdAdvanceBtn").disabled, 6000, `启动演练推进按钮可用 step ${n}`);
+    bd("bdAdvanceBtn").click();
+    await waitFor(() => bdLastStep() === String(n), 8000, `启动演练明细表到达第 ${n} 行`);
+  }
+  await waitFor(() => bd("bdOutcome").classList.contains("show") &&
+    bd("bdOutcome").classList.contains("win"), 8000, "恰好赶上绿色结论横幅");
+  const catchText = bd("bdOutcome").textContent;
+  if (!catchText.includes("最后一步") || !catchText.includes("内存检测")) {
+    throw new Error("恰好赶上横幅文案不对：" + catchText.slice(0, 220));
+  }
+  // 菜单 1013B @256 在第 4 步收齐（256+256+256+245），随后整屏上屏
+  // 注意 GRUB 源文该行是 "Memory test (memtest86+ 6.00)"，闭括号在版本号之后
+  await waitFor(() => bd("bdMenuTerm").textContent.includes("Memory test (memtest86+ 6.00)"),
+    5000, "GRUB 菜单收齐后整屏上屏");
+  // 第 6 步分列记账：菜单 0 B、按键 13 B（280 = 11 + 256 + 13 的最后一段）
+  const sixthCells = doc.querySelectorAll("#bdStepTbody tr")[5].querySelectorAll("td");
+  if (sixthCells[3].textContent !== "0" || sixthCells[4].textContent !== "13" ||
+      sixthCells[6].textContent !== "13") {
+    throw new Error("第 6 步每路实发分列错误：" +
+      [3, 4, 6].map((i) => sixthCells[i].textContent).join("/"));
+  }
+  if (!bd("bdStatKeys").textContent.includes("280")) {
+    throw new Error("按键实发统计应为 280 B，实际 " + bd("bdStatKeys").textContent);
+  }
+  if (!bd("bdStatMenu").textContent.replace(/[,，]/g, "").includes("1013")) {
+    throw new Error("菜单实发统计应为 1,013 B，实际 " + bd("bdStatMenu").textContent);
+  }
+  console.log("ok - 启动演练【恰好赶上】：6 步内菜单收齐上屏、按键第 6 步收齐 → 内存检测横幅，每步分列记账正确");
+
+  // 选定后下一步起改发 memtest：971B @256 = 256+256+256+179，再 4 步
+  for (let n = 7; n <= 10; n += 1) {
+    await waitFor(() => !bd("bdAdvanceBtn").disabled, 6000, `结果阶段推进可用 step ${n}`);
+    bd("bdAdvanceBtn").click();
+    await waitFor(() => bdLastStep() === String(n), 8000, `明细表到达第 ${n} 行`);
+  }
+  await waitFor(() => bd("bdResultTerm").textContent.includes("MemTest86+"),
+    6000, "MemTest86+ 画面收齐整屏显示");
+  await waitFor(() => bd("bdPhaseText").textContent.includes("本轮演练完成"), 6000, "启动演练完成阶段");
+  console.log("ok - 选定内存检测后的下一步起改发 memtest 画面，4 段收齐并整屏显示");
+
+  // 10) 启动演练【到期未收齐】UI 路径：点 expire 预设（18 步 / 256B / 64B）重开一轮
+  doc.querySelector('.bd-preset[data-preset="expire"]').click();
+  bd("bdStartBtn").click();
+  await waitFor(() => bd("bdPhaseText").textContent.includes("菜单开放中"), 6000, "到期场景新一轮开始");
+  bd("bdSubmitKeysBtn").click();
+  await waitFor(() => bd("bdSubmitKeysBtn").disabled, 6000, "到期场景按键已提交");
+  for (let n = 1; n <= 18; n += 1) {
+    await waitFor(() => !bd("bdAdvanceBtn").disabled, 6000, `到期场景推进可用 ${n}`);
+    bd("bdAdvanceBtn").click();
+    await waitFor(() => bdLastStep() === String(n), 8000, `到期场景明细表到达第 ${n} 行`);
+  }
+  await waitFor(() => bd("bdOutcome").classList.contains("expire"), 8000, "到期琥珀色横幅出现");
+  const expireText = bd("bdOutcome").textContent;
+  if (!expireText.includes("117 B") || !expireText.includes("Ubuntu")) {
+    throw new Error("到期横幅缺少丢弃 117B / 默认项：" + expireText.slice(0, 220));
+  }
+  if (bd("bdStatDropped").textContent !== "117 B") {
+    throw new Error("到期丢弃按键统计应为 117 B，实际 " + bd("bdStatDropped").textContent);
+  }
+  await waitFor(() => bd("bdResultTitle").textContent.includes("Linux 内核启动日志"),
+    8000, "默认项选定后改发 Linux 内核画面标题");
+  console.log("ok - 启动演练【到期未收齐】：18 步到期丢弃 117 B、按默认 Ubuntu 启动，下一步改发内核画面");
+
   await sleep(300);
   if (pageErrors.length) {
     console.error("\n页面脚本错误：\n" + pageErrors.join("\n"));
     process.exit(1);
   }
-  console.log("\nDOM 冒烟全部通过（jsdom 真实执行 app.js/receiver.js 并点击全流程）");
+  console.log("\nDOM 冒烟全部通过（jsdom 真实执行 app.js / receiver.js / bootdrill.js 并点击全流程，含启动演练两组试跑）");
   dom.window.close();
 }
 

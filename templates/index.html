@@ -56,6 +56,163 @@
     </div>
   </section>
 
+  <!-- 第二轮演练：GRUB 菜单开放窗口 vs 内存检测按键竞速 -->
+  <section class="card bd-card" id="bootDrillCard">
+    <div class="section-head wrap">
+      <div class="bd-head-text">
+        <h2>启动演练 · GRUB 菜单关闭前，内存检测按键能否送达</h2>
+        <p class="bd-sub">
+          开始前设置「菜单开放步数」与「这组按键占用的链路字节数」；菜单一开放即按推进步计时。
+          菜单流与按键流在每一步内<b>共享同一个字节上限</b>，两边都待发时可先送按键或优先补齐菜单；
+          按键在菜单上屏前也能提交一次。最后一步收齐按键仍进入内存检测；到期未收齐则按默认项启动并丢弃剩余按键。
+        </p>
+      </div>
+      <div class="bd-phase-pill" id="bdPhasePill"><span class="bd-pill-dot"></span><span id="bdPhaseText">未开始</span></div>
+    </div>
+
+    <!-- 开始前参数 -->
+    <div class="bd-setup" id="bdSetup">
+      <label class="bd-field">
+        <span class="bd-field-label">菜单开放步数</span>
+        <input id="bdOpenInput" type="number" min="1" max="500" step="1" value="20" inputmode="numeric">
+        <span class="bd-field-unit">步（GRUB 倒计时窗口）</span>
+      </label>
+      <label class="bd-field">
+        <span class="bd-field-label">按键组链路字节数</span>
+        <input id="bdKeyInput" type="number" min="1" max="65536" step="1" value="240" inputmode="numeric">
+        <span class="bd-field-unit">B（↓ ↓ ↓ Enter 占用）</span>
+      </label>
+      <label class="bd-field">
+        <span class="bd-field-label">每步字节上限</span>
+        <input id="bdCapInput" type="number" min="1" max="65536" step="1" value="64" inputmode="numeric">
+        <span class="bd-field-unit">B/步（菜单 + 按键共享）</span>
+      </label>
+      <div class="bd-prio" role="radiogroup" aria-label="菜单与按键都有待发字节时的分配顺序">
+        <label class="bd-prio-opt">
+          <input type="radio" name="bdPriority" value="menu_first" checked>
+          <span class="bd-prio-title">优先补齐菜单 <code>menu_first</code></span>
+          <span class="bd-prio-desc">本步预算先切菜单，余量再送按键</span>
+        </label>
+        <label class="bd-prio-opt">
+          <input type="radio" name="bdPriority" value="keys_first">
+          <span class="bd-prio-title">先送按键 <code>keys_first</code></span>
+          <span class="bd-prio-desc">本步预算先切按键，余量再补菜单</span>
+        </label>
+      </div>
+      <div class="bd-setup-actions">
+        <button id="bdStartBtn" class="btn primary big" type="button">▶ 开始本轮启动演练</button>
+        <button class="btn bd-preset" type="button" data-preset="catch">填入预设：按键恰好赶上</button>
+        <button class="btn bd-preset" type="button" data-preset="expire">填入预设：到期未收齐</button>
+      </div>
+    </div>
+
+    <!-- 运行控制 -->
+    <div class="bd-controls" id="bdControls">
+      <button id="bdSubmitKeysBtn" class="btn success big" type="button" disabled>⌨ 提交内存检测按键（仅一次）</button>
+      <button id="bdAdvanceBtn" class="btn primary big" type="button" disabled>⏵ 推进一步（按步计时）</button>
+      <label class="check-wrap"><input type="checkbox" id="bdAutoToggle"> 自动推进</label>
+      <label class="interval-wrap">每步间隔
+        <input id="bdIntervalInput" type="number" min="100" max="10000" step="100" value="600"> ms
+      </label>
+      <span class="spacer"></span>
+      <button id="bdResetBtn" class="btn ghost" type="button" disabled>⟲ 结束 / 重置本轮</button>
+    </div>
+
+    <!-- 两路进度 + 窗口计时 -->
+    <div class="bd-race">
+      <div class="bd-stream">
+        <div class="bd-stream-head">
+          <span class="bd-stream-name stream-menu">▤ GRUB 菜单流</span>
+          <span class="bd-stream-meta" id="bdMenuMeta">未开始</span>
+          <span class="bd-state-tag" id="bdMenuTag">—</span>
+        </div>
+        <div class="progress bd-progress"><div id="bdMenuFill" class="bd-fill-menu" style="width:0%"></div></div>
+      </div>
+      <div class="bd-stream">
+        <div class="bd-stream-head">
+          <span class="bd-stream-name stream-keys">⌨ 按键组流</span>
+          <span class="bd-stream-meta" id="bdKeyMeta">尚未提交</span>
+          <span class="bd-state-tag" id="bdKeyTag">未提交</span>
+        </div>
+        <div class="progress bd-progress"><div id="bdKeyFill" class="bd-fill-keys" style="width:0%"></div></div>
+      </div>
+      <div class="bd-window">
+        <div class="bd-window-num"><b id="bdOpenNow">0</b><span>/</span><span id="bdOpenTotal">20</span><span class="bd-window-unit">步</span></div>
+        <div class="bd-window-label">菜单开放窗口（推进步计时）</div>
+      </div>
+    </div>
+
+    <!-- 结论横幅 -->
+    <div class="bd-outcome" id="bdOutcome" role="status" aria-live="polite"></div>
+
+    <!-- 双终端：菜单 / 选定项画面 -->
+    <div class="bd-terminals">
+      <div class="bd-term-box">
+        <div class="bd-term-bar">
+          <div class="term-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+          <span class="bd-term-title">GRUB 菜单终端 · 收齐整幅才上屏</span>
+          <span class="bd-term-badge" id="bdMenuBadge">未上屏</span>
+        </div>
+        <div class="bd-term-body">
+          <pre id="bdMenuTerm" class="terminal-text bd-term-text">GRUB 菜单字节尚未开始接收。
+规则：菜单是完整 UTF-8 画面（1013 B），分段到达时只装配、不显示；
+收齐全部字节后这里才整屏出现 GRUB 菜单。</pre>
+        </div>
+      </div>
+      <div class="bd-term-box">
+        <div class="bd-term-bar">
+          <div class="term-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+          <span class="bd-term-title" id="bdResultTitle">选定启动项后的画面 · 下一步起改发</span>
+          <span class="bd-term-badge" id="bdResultBadge">待选择</span>
+        </div>
+        <div class="bd-term-body">
+          <pre id="bdResultTerm" class="terminal-text bd-term-text">启动项选定后，下一次「推进一步」起才改发对应画面：
+  · 按键赶在窗口内收齐 → 发送「MemTest86+ 内存检测」画面；
+  · 到期未收齐 → 按默认项 Ubuntu Server 启动，发送 Linux 内核日志画面。</pre>
+        </div>
+        <div class="bd-term-progress">
+          <div class="progress bd-progress"><div id="bdResultFill" class="bd-fill-result" style="width:0%"></div></div>
+          <span class="bd-stream-meta" id="bdResultMeta">尚未选定启动项</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 本轮记账 -->
+    <div class="bd-stats">
+      <div class="bd-stat"><span>菜单实发</span><b id="bdStatMenu">0 B</b></div>
+      <div class="bd-stat"><span>按键实发</span><b id="bdStatKeys">0 B</b></div>
+      <div class="bd-stat"><span>启动画面实发</span><b id="bdStatResult">0 B</b></div>
+      <div class="bd-stat bd-stat-warn"><span>到期丢弃按键</span><b id="bdStatDropped">0 B</b></div>
+      <div class="bd-stat"><span>本轮总实发（照常入账）</span><b id="bdStatTotal">0 B</b></div>
+    </div>
+
+    <!-- 每步分别实发量明细表 -->
+    <div class="table-scroll bd-table-scroll" id="bdTableScroll">
+      <table class="data-table bd-table" id="bdStepTable">
+        <thead>
+          <tr>
+            <th>步骤</th><th>阶段</th><th class="num">本步上限</th>
+            <th class="num">菜单实发(B)</th><th class="num">按键实发(B)</th>
+            <th class="num">启动画面实发(B)</th><th class="num">本步合计(B)</th>
+            <th class="num">菜单累计/总</th><th class="num">按键累计/总</th><th>备注</th>
+          </tr>
+        </thead>
+        <tbody id="bdStepTbody">
+          <tr><td colspan="10" class="empty">尚未开始 —— 设置菜单开放步数与按键字节数，点击「开始本轮启动演练」</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 演练日志 -->
+    <div class="bd-log-block">
+      <div class="section-head">
+        <h2>启动演练日志</h2>
+        <button class="link-btn" id="bdClearLogBtn" type="button">清屏</button>
+      </div>
+      <div class="log-list bd-log-list" id="bdLogList" aria-live="polite"></div>
+    </div>
+  </section>
+
   <!-- 画面切换与策略 -->
   <section class="card">
     <div class="section-head wrap">
@@ -186,13 +343,18 @@
 
   <footer class="footer">
     本页为离线演练模拟器，不连接真实 BMC / 服务器；分段、连接世代、断线重连与记账均由 Flask 后端
-    <code>sim/engine.py</code> 驱动，前端装配逻辑见 <code>static/receiver.js</code>。
-    自动化实测：<code>python3 tests/test_drill_http.py</code>（需先启动服务）与
-    <code>node tests/test_receiver.js</code>。
+    <code>sim/engine.py</code> 驱动，前端装配逻辑见 <code>static/receiver.js</code>；
+    「启动演练」第二轮（GRUB 开放窗口 × 内存检测按键共享每步上限）由
+    <code>sim/bootdrill.py</code> 与 <code>static/bootdrill.js</code> 驱动。
+    自动化实测：<code>python3 tests/test_drill_http.py</code>、
+    <code>python3 tests/test_boot_drill_http.py</code>、<code>python3 tests/test_boot_drill.py</code>、
+    <code>node tests/test_receiver.js</code>、<code>node tests/test_bootdrill.js</code>
+    与 <code>./tests/run_checks.sh</code>。
   </footer>
 </main>
 
 <script src="/static/receiver.js"></script>
+<script src="/static/bootdrill.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

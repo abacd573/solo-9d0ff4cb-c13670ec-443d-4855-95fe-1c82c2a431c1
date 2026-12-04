@@ -116,12 +116,46 @@ administrator@oob-node-01:~$ _
 """,
 }
 
+SCREEN_MEMTEST = {
+    "id": "memtest",
+    "title": "MemTest86+ 内存检测",
+    "tag": "内存检测",
+    "description": "在 GRUB 菜单选中 Memory test (memtest86+) 后改发的内存检测画面。",
+    "text": """MemTest86+  v6.00.00   Memory Diagnostic Tool
+==================================================
+
+  Test Information
+  ----------------
+  Test #        : 01  Walking 1s (Random Pattern)
+  Pass          : 1
+  Errors        : 0
+  Test Progress :  42%
+  Time Elapsed  : 00:01:24
+  Remaining     : 00:03:12
+
+  System
+  ------
+  CPU           : Intel Xeon Gold 6430 @ 2.10 GHz  (32C/64T)
+  Memory        : 131072 MB  DDR5 ECC RDIMM  4800 MT/s
+  Slots         : DIMM_A1 DIMM_B1 DIMM_C1 DIMM_D1
+                  DIMM_E1 DIMM_F1 DIMM_G1 DIMM_H1  (8 x 16 GB)
+  Cache         : L1 48 KB / L2 2 MB / L3 60 MB
+
+  内存检测正在运行：请勿断电、不要拔出内存条。
+  本画面由「启动演练」在内存检测启动键组于 GRUB 菜单开放窗口内
+  收齐并选定 Memory test 之后，于下一步推进时改发；
+  链路字节仍按每步上限分段送达，整幅收齐后才在终端整屏显示。
+  按 <Esc> 可中止检测并返回 GRUB 菜单。
+""",
+}
+
 BOOT_SCREENS = [
     SCREEN_BIOS_POST,
     SCREEN_RAID,
     SCREEN_GRUB,
     SCREEN_KERNEL,
     SCREEN_LOGIN,
+    SCREEN_MEMTEST,
 ]
 
 _SCREEN_BY_ID = {s["id"]: s for s in BOOT_SCREENS}

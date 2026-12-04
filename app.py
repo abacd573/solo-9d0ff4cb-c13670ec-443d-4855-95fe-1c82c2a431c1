@@ -15,7 +15,15 @@ import os
 
 from flask import Flask, jsonify, render_template, request
 
-from sim import BOOT_SCREENS, DrillError, LinkDownError, engine
+from sim import (
+    BOOT_SCREENS,
+    DrillError,
+    LinkDownError,
+    BootDrillError,
+    BootDrillConflict,
+    engine,
+    boot_drill,
+)
 from sim.screens import screen_meta
 
 
@@ -102,14 +110,68 @@ def create_app() -> Flask:
         return jsonify({"ok": True, "state": state})
 
     # ------------------------------------------------------------------
+    # 第二轮演练：GRUB 菜单开放窗口 vs 内存检测按键（共享每步字节上限）
+    # ------------------------------------------------------------------
+    @app.get("/api/boot-drill/state")
+    def boot_drill_state():
+        return jsonify(boot_drill.state())
+
+    @app.post("/api/boot-drill/start")
+    def boot_drill_start():
+        body = request.get_json(silent=True) or {}
+        result = boot_drill.start(
+            menu_open_steps=body.get("menu_open_steps", body.get("open_steps")),
+            key_bytes=body.get("key_bytes", body.get("keys_bytes")),
+            step_cap=body.get("step_cap", body.get("cap")),
+            priority=body.get("priority"),
+        )
+        return jsonify(result)
+
+    @app.post("/api/boot-drill/config")
+    def boot_drill_config():
+        body = request.get_json(silent=True) or {}
+        cap = body.get("step_cap", body.get("cap"))
+        if cap is None:
+            raise DrillError("缺少 step_cap 参数（每步字节上限）")
+        # 引擎返回 {ok, state} 信封，直接透传（与 /api/config 不同，那里引擎返回快照）
+        return jsonify(boot_drill.set_cap(cap))
+
+    @app.post("/api/boot-drill/priority")
+    def boot_drill_priority():
+        body = request.get_json(silent=True) or {}
+        priority = body.get("priority")
+        if not priority:
+            raise DrillError("缺少 priority 参数（keys_first / menu_first）")
+        result = boot_drill.set_priority(priority)
+        return jsonify(result)
+
+    @app.post("/api/boot-drill/submit-keys")
+    def boot_drill_submit_keys():
+        return jsonify(boot_drill.submit_keys())
+
+    @app.post("/api/boot-drill/advance")
+    def boot_drill_advance():
+        return jsonify(boot_drill.advance())
+
+    @app.post("/api/boot-drill/reset")
+    def boot_drill_reset():
+        state = boot_drill.reset()
+        return jsonify({"ok": True, "state": state})
+
+    # ------------------------------------------------------------------
     # 错误处理：API 一律返回 JSON
     # ------------------------------------------------------------------
     @app.errorhandler(DrillError)
     def handle_drill_error(exc: DrillError):
-        code = 409 if isinstance(exc, LinkDownError) else 400
+        code = 409 if isinstance(exc, (LinkDownError, BootDrillConflict)) else 400
+        # 启动演练的错误回带演练快照，便于前端刷新面板；其余错误回带主演练快照。
+        if isinstance(exc, BootDrillError):
+            snapshot = boot_drill.state()
+        else:
+            snapshot = engine.state()
         return jsonify({"ok": False, "error": exc.__class__.__name__,
                         "message": str(exc),
-                        "state": engine.state()}), code
+                        "state": snapshot}), code
 
     @app.errorhandler(404)
     def handle_404(_exc):
